@@ -1,0 +1,29 @@
+"use client";
+import {useEffect,useState,FormEvent} from "react";
+import {api,clearToken,Doc,saveToken,Source,token} from "@/lib/api";
+import {FileText,Upload,Send,Trash2,LogOut,Sparkles,LoaderCircle,ShieldCheck} from "lucide-react";
+
+type Msg={role:"user"|"assistant";text:string;sources?:Source[]};
+export default function Home(){
+ const [authed,setAuthed]=useState(false),[ready,setReady]=useState(false),[mode,setMode]=useState<"login"|"register">("login");
+ const [email,setEmail]=useState(""),[password,setPassword]=useState(""),[name,setName]=useState(""),[dob,setDob]=useState(""),[country,setCountry]=useState("India"),[phone,setPhone]=useState("");
+ const [error,setError]=useState(""),[busy,setBusy]=useState(false),[docs,setDocs]=useState<Doc[]>([]),[file,setFile]=useState<File|null>(null);
+ const [question,setQuestion]=useState(""),[asking,setAsking]=useState(false),[messages,setMessages]=useState<Msg[]>([{role:"assistant",text:"Welcome to ViralLens. Upload a PDF and ask a question about its contents."}]);
+ useEffect(()=>{setAuthed(!!token());setReady(true)},[]);
+ useEffect(()=>{if(authed)loadDocs()},[authed]);
+ async function loadDocs(){try{setDocs(await api.list())}catch(e){setError((e as Error).message)}}
+ async function auth(e:FormEvent){e.preventDefault();setBusy(true);setError("");try{const r=mode==="login"?await api.login({email,password}):await api.register({name,email,password,dob,country,phone});saveToken(r.accessToken);setAuthed(true)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+ async function upload(e:FormEvent){e.preventDefault();if(!file)return;setBusy(true);setError("");try{await api.upload(file);setFile(null);await loadDocs()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+ async function ask(e:FormEvent){e.preventDefault();if(!question.trim()||asking)return;const q=question.trim();setQuestion("");setMessages(m=>[...m,{role:"user",text:q}]);setAsking(true);try{const r=await api.ask(q);setMessages(m=>[...m,{role:"assistant",text:r.answer,sources:r.sources||[]}])}catch(e){setMessages(m=>[...m,{role:"assistant",text:`Error: ${(e as Error).message}`}])}finally{setAsking(false)}}
+ async function remove(d:Doc){const id=d.id||d._id;if(!id)return;if(!confirm(`Delete ${d.title} and all versions?`))return;try{await api.remove(id);await loadDocs()}catch(e){setError((e as Error).message)}}
+ if(!ready)return <main className="center">Loading ViralLens…</main>;
+ if(!authed)return <main className="auth"><form className="authbox" onSubmit={auth}><div className="logo"><Sparkles/> ViralLens</div><p className="muted">CHAT WITH YOUR DOCUMENTS</p><h1>{mode==="login"?"Welcome back":"Create your account"}</h1><div className="switch"><button type="button" onClick={()=>setMode("login")}>Sign in</button><button type="button" onClick={()=>setMode("register")}>Register</button></div>
+ {mode==="register"&&<><label>Name<input required value={name} onChange={e=>setName(e.target.value)}/></label><label>Date of birth<input type="date" required value={dob} onChange={e=>setDob(e.target.value)}/></label><label>Country<input required value={country} onChange={e=>setCountry(e.target.value)}/></label><label>Phone<input required value={phone} onChange={e=>setPhone(e.target.value)}/></label></>}
+ <label>Email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>
+ {error&&<p className="error">{error}</p>}<button className="primary" disabled={busy}>{busy?"Please wait…":mode==="login"?"Sign in":"Create account"}</button><p className="muted privacy"><ShieldCheck size={14}/> Your documents are private to your account.</p></form></main>;
+ return <main className="layout"><aside className="sidebar"><div className="logo"><Sparkles/> ViralLens</div><p className="muted">YOUR WORKSPACE</p><h3>Documents</h3><div className="doclist">{docs.map((d,i)=><div className="docrow" key={d.id||d._id||i}><FileText size={17}/><span>{d.title}<small>{d.status} · {d.chunkCount||0} chunks</small></span><button onClick={()=>remove(d)} title="Delete"><Trash2 size={15}/></button></div>)}</div><button className="logout" onClick={()=>{clearToken();setAuthed(false);setDocs([])}}><LogOut size={16}/> Sign out</button></aside>
+ <section className="main"><header><div><p className="muted">PRIVATE DOCUMENT WORKSPACE</p><h1>Chat with your documents</h1></div><span className="secure"><ShieldCheck size={15}/> Private</span></header>
+ <div className="columns"><section className="chat"><div className="messages">{messages.map((m,i)=><article className={`message ${m.role}`} key={i}><strong>{m.role==="assistant"?"ViralLens AI":"You"}</strong><p>{m.text}</p>{m.sources?.length? <div className="sources"><b>Sources</b>{m.sources.map(s=><details key={s.sourceId}><summary>{s.sourceId} · {s.document} · Page {s.page}</summary><p>{s.excerpt}</p></details>)}</div>:null}</article>)}{asking&&<p className="muted">Searching your documents…</p>}</div><form className="ask" onSubmit={ask}><input placeholder="Ask a question about your PDFs…" value={question} onChange={e=>setQuestion(e.target.value)}/><button className="primary" disabled={asking||!question.trim()}><Send size={17}/></button></form></section>
+ <aside className="upload"><h2><Upload size={19}/> Upload PDF</h2><p className="muted">Add a PDF to your private knowledge base.</p><form onSubmit={upload}><input type="file" accept=".pdf,application/pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/><button className="primary" disabled={!file||busy}>{busy?<LoaderCircle className="spin"/>:"Upload document"}</button></form>{error&&<p className="error">{error}</p>}<h3>Library ({docs.length})</h3><p className="muted small">Ready documents can be queried in chat.</p></aside></div>
+ </section></main>
+}
